@@ -28,6 +28,7 @@ typedef enum {
 // end up repeating that key.
 //void update_oneshot(oneshot_state *state, bool *sent_keycode, uint16_t mod, uint16_t trigger, uint16_t keycode, keyrecord_t *record);
 
+void oneshot_shift_task(oneshot_state *state); //added for timer
 bool update_oneshot(oneshot_state *state, bool *sent_keycode, uint16_t mod, uint16_t trigger, uint16_t keycode, keyrecord_t *record);
 
 

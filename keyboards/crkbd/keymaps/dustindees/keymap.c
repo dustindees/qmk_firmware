@@ -22,7 +22,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include "action_layer.h"
 #include "timer.h"
-#define LEDS_PER_HALF 24
+#include "gpio.h"
+#include "transactions.h"
+#define POWER_LED_PIN 24
+#define LEDS_PER_HALF 18
 
 #ifdef LEADER_ENABLE
     #include "process_leader.h"
@@ -52,6 +55,8 @@ enum custom_keycodes {
     CTRL_ALT_DEL,
     //MAGIC_LI,
     //MAGIC_RI,
+    XMAS_NEXT,
+    RGB_XMAS
 };
 
 
@@ -66,6 +71,27 @@ enum layers {
     _DEL,       //homerow del keys
     //_MOU,       //mouse keys
 };
+
+#ifdef COMBO_ENABLE
+
+enum combo_names {
+    CMB_DASH,
+    CMB_WILDCARD,
+    CMB_TAB,
+};
+
+const uint16_t PROGMEM dash_combo[]  = {KC_M, LT(_SYM1, KC_R), COMBO_END};
+const uint16_t PROGMEM wildcard_combo[]  = {KC_B, MAGIC_CT, COMBO_END};
+const uint16_t PROGMEM tab_combo[]  = {LT(_NAV1, KC_L), KC_M, COMBO_END};
+
+combo_t key_combos[] = {
+    [CMB_DASH]  = COMBO(dash_combo,  KC_MINUS),
+    [CMB_WILDCARD]  = COMBO(wildcard_combo,  S(KC_8)),
+    [CMB_TAB]  = COMBO(tab_combo,  KC_TAB),
+};
+
+#endif
+
 
 #ifdef OLED_ENABLE
 #include "layer_state_reader.c"
@@ -100,6 +126,82 @@ static void render_logo(void) {
     oled_write_raw_P(raw_logo, sizeof(raw_logo));
 }
 
+#ifdef RGBLIGHT_ENABLE
+
+static __attribute__((unused)) const char *read_rgb_effect(void) {
+    uint8_t mode = rgblight_get_mode();
+
+    if (!rgblight_is_enabled())
+        return "RGB: OFF";
+
+    if (mode == RGBLIGHT_MODE_STATIC_LIGHT)
+        return "Static Light";
+
+#ifdef RGBLIGHT_EFFECT_BREATHING
+    if (mode >= RGBLIGHT_MODE_BREATHING &&
+        mode <= RGBLIGHT_MODE_BREATHING_end)
+        return "Breathing";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_RAINBOW_MOOD
+    if (mode >= RGBLIGHT_MODE_RAINBOW_MOOD &&
+        mode <= RGBLIGHT_MODE_RAINBOW_MOOD_end)
+        return "Rainbow Mood";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_RAINBOW_SWIRL
+    if (mode >= RGBLIGHT_MODE_RAINBOW_SWIRL &&
+        mode <= RGBLIGHT_MODE_RAINBOW_SWIRL_end)
+        return "Rainbow Swirl";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_SNAKE
+    if (mode >= RGBLIGHT_MODE_SNAKE &&
+        mode <= RGBLIGHT_MODE_SNAKE_end)
+        return "Snake";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_KNIGHT
+    if (mode >= RGBLIGHT_MODE_KNIGHT &&
+        mode <= RGBLIGHT_MODE_KNIGHT_end)
+        return "Knight";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_CHRISTMAS
+    if (mode == RGBLIGHT_MODE_CHRISTMAS)
+        return "Christmas";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_STATIC_GRADIENT
+    if (mode >= RGBLIGHT_MODE_STATIC_GRADIENT &&
+        mode <= RGBLIGHT_MODE_STATIC_GRADIENT_end)
+        return "Static Gradient";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_RGB_TEST
+    if (mode == RGBLIGHT_MODE_RGB_TEST)
+        return "RGB Test";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_ALTERNATING
+    if (mode == RGBLIGHT_MODE_ALTERNATING)
+        return "Alternating";
+#endif
+
+#ifdef RGBLIGHT_EFFECT_TWINKLE
+    if (mode >= RGBLIGHT_MODE_TWINKLE &&
+        mode <= RGBLIGHT_MODE_TWINKLE_end)
+        return "Twinkle";
+#endif
+
+    return "Unknown Effect";
+}
+
+#endif
+
+
+
+
 bool oled_task_user(void) {
 
     if (is_keyboard_master()) {
@@ -107,11 +209,23 @@ bool oled_task_user(void) {
         oled_clear();
 
         // Show the current layer
-        oled_write_ln(read_layer_state(), false);
+        //oled_write_ln(read_layer_state(), false);
 
         // You can add more info below, like modifier state, caps word, etc.
         // Example:
         // oled_write_ln(is_caps_word_on() ? "Caps Word: ON" : "Caps Word: OFF", false);
+        if (layer_state_is(_FUN)) {
+            oled_write_ln(read_layer_state(), false);
+            //oled_write_ln("RGB TEST", false);
+#ifdef RGBLIGHT_ENABLE
+            oled_write_ln(read_rgb_effect(), false);
+#else
+            oled_write_ln("RGB DISABLED", false);
+#endif
+        }
+        else {
+            oled_write_ln(read_layer_state(), false);
+        }
     }
     else {
         render_logo();
@@ -122,9 +236,137 @@ bool oled_task_user(void) {
 #endif
 
 
+// Christmas colors
+#define HSV_XMAS_RED     0, 255, 110
+#define HSV_XMAS_GREEN  85, 255, 90
+#define HSV_XMAS_PINE  100, 255, 65
+#define HSV_XMAS_GOLD   30, 220, 120
+#define HSV_XMAS_WHITE  25,  25, 100
+
+// Winter colors
+#define HSV_WINTER_BLUE  170, 255, 85
+#define HSV_WINTER_ICE   140, 180, 100
+#define HSV_WINTER_FROST 135,  85, 110
+#define HSV_WINTER_SNOW  145,  20, 120
+
+/*
+ * RGB LED INDEX MAP
+ *
+ *  17  12  11   4   3      21  22  29  30  35
+ *  16  13  10   5   2      20  23  28  31  34
+ *  15  14   9   6   1      19  24  27  32  33
+ *           8   7   0      18  25  26
+ *
+ */
+
+const rgblight_segment_t PROGMEM xmas_classic[] = RGBLIGHT_LAYER_SEGMENTS(
+    // Left half
+    {0,  4, HSV_XMAS_RED},
+    {4,  4, HSV_XMAS_GREEN},
+    {8,  4, HSV_XMAS_RED},
+    {12, 3, HSV_XMAS_GREEN},
+    {15, 3, HSV_XMAS_RED},
+    //{18, 3, HSV_XMAS_GREEN},
+
+    // Right half
+    {18, 4, HSV_XMAS_GREEN},
+    {22, 4, HSV_XMAS_RED},
+    {26, 4, HSV_XMAS_GREEN},
+    {30, 3, HSV_XMAS_RED},
+    {33, 3, HSV_XMAS_GREEN}
+    //{33, 3, HSV_XMAS_RED}
+);
+
+const rgblight_segment_t PROGMEM xmas_tree[] = RGBLIGHT_LAYER_SEGMENTS(
+    // Background
+    {0, 36, HSV_XMAS_GREEN},
+
+    // Red ornaments
+    {5,  2, HSV_XMAS_RED},
+    {12, 1, HSV_XMAS_RED},
+    {22, 1, HSV_XMAS_RED},
+    {31, 2, HSV_XMAS_RED},
+    //{26, 1, HSV_XMAS_RED},
+    //{31, 1, HSV_XMAS_RED},
+
+    // Gold ornaments
+    {0,  1, HSV_XMAS_GOLD},
+    {4, 1, HSV_XMAS_GOLD},
+    {7, 2, HSV_XMAS_GOLD},
+    {15, 1, HSV_XMAS_GOLD},
+    {18, 2, HSV_XMAS_GOLD},
+    {25, 2, HSV_XMAS_GOLD},
+    {30, 1, HSV_XMAS_GOLD}
+
+    // Green tree
+    //{1, 3, HSV_XMAS_GREEN},
+    //{10, 3, HSV_XMAS_GREEN},
+    //{14, 2, HSV_XMAS_GREEN},
+    // {17, 2, HSV_XMAS_GREEN},
+    // {21, 2, HSV_XMAS_GREEN},
+    // {24, 2, HSV_XMAS_GREEN},
+    // {28, 3, HSV_XMAS_GREEN},
+    // {34, 3, HSV_XMAS_GREEN}
+);
+
+const rgblight_segment_t PROGMEM xmas_candy[] = RGBLIGHT_LAYER_SEGMENTS(
+    // Left half
+    {0,  2, HSV_XMAS_RED},
+    {2,  3, HSV_XMAS_WHITE},
+    {5,  2, HSV_XMAS_RED},
+    {7,  2, HSV_XMAS_WHITE},
+    {9,  5, HSV_XMAS_RED},
+    {14, 3, HSV_XMAS_WHITE},
+    {17, 1, HSV_XMAS_RED},
+
+    // Right half
+    {18, 3, HSV_XMAS_RED},
+    {21, 3, HSV_XMAS_WHITE},
+    {24, 3, HSV_XMAS_RED},
+    {27, 3, HSV_XMAS_WHITE},
+    {30, 1, HSV_XMAS_RED},
+    {31, 3, HSV_XMAS_WHITE},
+    {34, 2, HSV_XMAS_RED}
+);
+
+const rgblight_segment_t PROGMEM xmas_winter[] = RGBLIGHT_LAYER_SEGMENTS(
+    // Left half
+    {0,  1, HSV_WINTER_BLUE},
+    {1,  1, HSV_WINTER_ICE},
+    {2,  1, HSV_WINTER_FROST},
+    {3,  2, HSV_WINTER_ICE},
+    {5,  1, HSV_WINTER_SNOW},
+    {6,  1, HSV_WINTER_ICE},
+    {7,  2, HSV_WINTER_BLUE},
+    {9,  1, HSV_WINTER_ICE},
+    {10, 1, HSV_WINTER_SNOW},
+    {11, 2, HSV_WINTER_BLUE},
+    {13, 1, HSV_WINTER_SNOW},
+    {14, 2, HSV_WINTER_FROST},
+    {16, 1, HSV_WINTER_ICE},
+    {17, 1, HSV_WINTER_BLUE},
+
+    // Right half
+    {18, 1, HSV_WINTER_BLUE},
+    {19, 1, HSV_WINTER_SNOW},
+    {20, 1, HSV_WINTER_ICE},
+    {22, 2, HSV_WINTER_BLUE},
+    {23, 1, HSV_WINTER_FROST},
+    {24, 1, HSV_WINTER_SNOW},
+    {25, 2, HSV_WINTER_BLUE},
+    {27, 1, HSV_WINTER_ICE},
+    {28, 1, HSV_WINTER_FROST},
+    {29, 1, HSV_WINTER_BLUE},
+    {30, 1, HSV_WINTER_ICE},
+    {31, 1, HSV_WINTER_FROST},
+    {32, 2, HSV_WINTER_ICE},
+    {34, 1, HSV_WINTER_SNOW},
+    {35, 1, HSV_WINTER_ICE}
+);
+
 const rgblight_segment_t PROGMEM layer_def_layer[] = RGBLIGHT_LAYER_SEGMENTS(
-    {0, LEDS_PER_HALF, HSV_WHITE},
-    {LEDS_PER_HALF, LEDS_PER_HALF, HSV_WHITE}
+    {0, LEDS_PER_HALF, HSV_CYAN},
+    {LEDS_PER_HALF, LEDS_PER_HALF, HSV_CYAN}
 );
 const rgblight_segment_t PROGMEM layer_nav1_layer[] = RGBLIGHT_LAYER_SEGMENTS(
     {0, LEDS_PER_HALF, HSV_AZURE},
@@ -161,17 +403,40 @@ const rgblight_segment_t PROGMEM layer_mou_layer[] = RGBLIGHT_LAYER_SEGMENTS(
     {LEDS_PER_HALF, LEDS_PER_HALF, HSV_CORAL}
 );
 const rgblight_segment_t PROGMEM modkeys_layer[] = RGBLIGHT_LAYER_SEGMENTS(
-    {6, 5, HSV_WHITE}, // For example: highlight LED 4 (adjust to your key index)
-    {30, 5, HSV_WHITE} // Add more LEDs as needed
+    {0, 4, HSV_WHITE}, // For example: highlight LED 4 (adjust to your key index) 0, 4   18, 4
+    {LEDS_PER_HALF, 4, HSV_WHITE} // Add more LEDs as needed
 );
 const rgblight_segment_t PROGMEM leader_layer[] = RGBLIGHT_LAYER_SEGMENTS(
-    {6, 5, HSV_BLACK},
-    {30, 5, HSV_BLACK}
+    {0, 4, HSV_BLACK},
+    {LEDS_PER_HALF, 4, HSV_BLACK}
 );
 
+// Named RGB lighting layer indices
+enum rgb_layers_index {
+    RGB_XMAS_CLASSIC,   // 0
+    RGB_XMAS_TREE,      // 1
+    RGB_XMAS_CANDY,     // 2
+    RGB_XMAS_WINTER,    // 3
+
+    RGB_NAV1,           // 4
+    RGB_NAV2,           // 5
+    RGB_SYM1,           // 6
+    RGB_SYM2,           // 7
+    RGB_NUM,            // 8
+    RGB_FUN,            // 9
+    RGB_DEL,            // 10
+
+    RGB_MODKEYS,        // 11
+    RGB_LEADER          // 12
+};
 
 // Combine into array of layers
 const rgblight_segment_t* const PROGMEM rgb_layers[] = RGBLIGHT_LAYERS_LIST(
+    xmas_classic,
+    xmas_tree,
+    xmas_candy,
+    xmas_winter,
+
     layer_nav1_layer,
     layer_nav2_layer,
     layer_sym1_layer,
@@ -179,10 +444,33 @@ const rgblight_segment_t* const PROGMEM rgb_layers[] = RGBLIGHT_LAYERS_LIST(
     layer_num_layer,
     layer_fun_layer,
     layer_del_layer,
+    //layer_def_layer,
     //layer_mou_layer,
     modkeys_layer,
     leader_layer
 );
+
+// 0 = Normal RGBLIGHT
+// 1 = Classic Christmas
+// 2 = Christmas Tree
+// 3 = Candy Canes
+// 4 = Winter Wonderland
+
+static uint8_t xmas_theme = 0;
+
+#define XMAS_THEME_COUNT 5
+
+void cycle_xmas_theme(void) {
+
+    // Advance to the next theme
+    xmas_theme = (xmas_theme + 1) % XMAS_THEME_COUNT;
+
+    // Enable only the selected theme
+    rgblight_set_layer_state(RGB_XMAS_CLASSIC, xmas_theme == 1);
+    rgblight_set_layer_state(RGB_XMAS_TREE,    xmas_theme == 2);
+    rgblight_set_layer_state(RGB_XMAS_CANDY,   xmas_theme == 3);
+    rgblight_set_layer_state(RGB_XMAS_WINTER,  xmas_theme == 4);
+}
 
 bool sw_win_active = false;
 
@@ -192,11 +480,18 @@ void matrix_scan_user(void) {
     bool mods_active = get_mods() || get_oneshot_mods();
 
     // Modifier lighting
+    //if (mods_active && !mod_layer_on) {
+    //    rgblight_set_layer_state(7, true);
+    //    mod_layer_on = true;
+    //} else if (!mods_active && mod_layer_on) {
+    //    rgblight_set_layer_state(7, false);
+    //    mod_layer_on = false;
+    //}
     if (mods_active && !mod_layer_on) {
-        rgblight_set_layer_state(7, true);
+        rgblight_set_layer_state(RGB_MODKEYS, true);
         mod_layer_on = true;
     } else if (!mods_active && mod_layer_on) {
-        rgblight_set_layer_state(7, false);
+        rgblight_set_layer_state(RGB_MODKEYS, false);
         mod_layer_on = false;
     }
     #ifdef LEADER_ENABLE
@@ -205,10 +500,12 @@ void matrix_scan_user(void) {
         bool leader_active = leading;
 
         if (leader_active && !leader_layer_on) {
-            rgblight_set_layer_state(8, true);
+            //rgblight_set_layer_state(8, true);
+            rgblight_set_layer_state(RGB_LEADER, true);
             leader_layer_on = true;
         } else if (!leader_active && leader_layer_on) {
-            rgblight_set_layer_state(8, false);
+            //rgblight_set_layer_state(8, false);
+            rgblight_set_layer_state(RGB_LEADER, false);
             leader_layer_on = false;
         }
     #endif
@@ -264,7 +561,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //|--------+--------+--------+--------+--------+--------|                    |--------+--------+--------+--------+--------+--------|
     KC_LSFT, LALT_T(G(KC_3)), LGUI_T(G(KC_2)), LCTL_T(G(KC_1)), KC_TAB,        XXXXXXX,  KC_H, KC_J, KC_L, XXXXXXX,
   //|--------+--------+--------+--------+--------+--------|                    |--------+--------+--------+--------+--------+--------|
-    XXXXXXX, LSG(KC_3), LSG(KC_2), LSG(KC_1), XXXXXXX,                         XXXXXXX, XXXXXXX, QK_BOOT, XXXXXXX, XXXXXXX,
+    XXXXXXX, LSG(KC_3), LSG(KC_2), LSG(KC_1), QK_BOOT,                         XXXXXXX, XXXXXXX, QK_BOOT, XXXXXXX, XXXXXXX,
   //|--------+--------+--------+--------+--------+--------+--------|  |--------+--------+--------+--------+--------+--------+--------|
                                           TO(_DEF),   MO(_SYM1),  MAGIC_CT,     OS_SHFT, LT(_DEL, KC_SPC), QK_LEAD
                                       //`--------------------------'  `--------------------------'
@@ -304,7 +601,7 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
   //|--------+--------+--------+--------+--------|                              |--------+--------+--------+--------+--------|
      XXXXXXX, line_begin_del, C(KC_BSPC), KC_BSPC, XXXXXXX,                     XXXXXXX, KC_ENT, right_ret, S(KC_ENT), XXXXXXX,
   //|--------+--------+--------+--------+--------|                              |--------+--------+--------+--------+--------|
-     KC_LCTL, KC_LSFT, XXXXXXX, XXXXXXX, XXXXXXX,                                XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,
+     KC_LCTL, KC_LSFT, XXXXXXX, XXXXXXX, XXXXXXX,                               XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX, XXXXXXX,
   //|--------+--------+--------+--------+--------+--------+--------|  |--------+--------+--------+--------+--------+--------+--------|
                                           TO(_DEF),   MO(_SYM1),  MAGIC_CT,         OS_SHFT, LT(_DEL, KC_SPC), QK_LEAD
                                       //`--------------------------'  `--------------------------'
@@ -313,11 +610,11 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 
     [_FUN] = LAYOUT_split_3x5_3(
   //,-----------------------------------------------------.                    ,-----------------------------------------------------.
-    KC_PRINT_SCREEN, RM_ON, LM_ON, LM_OFF, LM_TOGG,                               XXXXXXX, KC_F7, KC_F8, KC_F9, KC_F10,
+    KC_PRINT_SCREEN, UG_TOGG, UG_NEXT, UG_PREV, XMAS_NEXT,                     XXXXXXX, KC_F7, KC_F8, KC_F9, KC_F10,
   //|--------+--------+--------+--------+--------+--------|                    |--------+--------+--------+--------+--------+--------|
-    KC_SCROLL_LOCK, RM_OFF, LM_NEXT, LM_PREV, XXXXXXX,                               XXXXXXX,  KC_F4, KC_F5, KC_F6, KC_F11,
+    KC_SCROLL_LOCK, UG_HUEU, UG_SATU, UG_VALU, RGB_XMAS,                       XXXXXXX,  KC_F4, KC_F5, KC_F6, KC_F11,
   //|--------+--------+--------+--------+--------+--------|                    |--------+--------+--------+--------+--------+--------|
-    KC_INSERT, RM_NEXT, LM_BRIU, MO(_NUM), XXXXXXX,                               XXXXXXX, KC_F1, KC_F2, KC_F3, KC_F12,
+    KC_INSERT, UG_HUED, UG_SATD, MO(_NUM), UG_VALD,                            XXXXXXX, KC_F1, KC_F2, KC_F3, KC_F12,
   //|--------+--------+--------+--------+--------+--------+--------|  |--------+--------+--------+--------+--------+--------+--------|
                                           TO(_DEF),   MO(_SYM1),  MAGIC_CT,     OS_SHFT, LT(_DEL, KC_SPC), QK_LEAD
                                       //`--------------------------'  `--------------------------'
@@ -451,6 +748,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_6);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // obsidian move to 300 folder
     } else if (leader_sequence_one_key(KC_3)) {
         register_code(KC_LALT);
         register_code(KC_LSFT);
@@ -486,6 +784,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_7);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // — em dash
    } else if (leader_sequence_one_key(KC_MINUS)) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -513,6 +812,7 @@ void leader_end_user(void) {
         tap_code16(KC_3);
         unregister_code(KC_LSFT);
         unregister_code(KC_LGUI);
+    //δ
     } else if (leader_sequence_three_keys(LT(_NUM, KC_D), LALT_T(KC_E), LT(_NAV1, KC_L))) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -521,6 +821,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_5);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // Θ
     } else if (leader_sequence_three_keys(LCTL_T(KC_T), LGUI_T(KC_H), LALT_T(KC_E))) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -529,6 +830,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_3);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // τ
     } else if (leader_sequence_three_keys(LCTL_T(KC_T), LGUI_T(KC_A), KC_U)) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -537,6 +839,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_1);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // Φ
     } else if (leader_sequence_three_keys(KC_P, LGUI_T(KC_H), LSFT_T(KC_I))) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -545,6 +848,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_2);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // π
     } else if (leader_sequence_three_keys(KC_P, LSFT_T(KC_I), LALT_T(KC_E))) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -553,6 +857,7 @@ void leader_end_user(void) {
         tap_code16(KC_KP_7);
         unregister_code(KC_LALT);
         tap_code16(KC_NUM_LOCK);
+    // ∞
     } else if (leader_sequence_three_keys(LSFT_T(KC_I), LSFT_T(KC_N), KC_F)) {
         tap_code16(KC_NUM_LOCK);
         register_code(KC_LALT);
@@ -654,6 +959,16 @@ static void process_right_index_magic(uint16_t keycode, uint8_t mods) {
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 
     switch (keycode) {
+        case XMAS_NEXT:
+            if (record->event.pressed) {
+                cycle_xmas_theme();
+            }
+            return false;
+        case RGB_XMAS:
+            if (record->event.pressed) {
+                rgblight_mode(RGBLIGHT_MODE_CHRISTMAS);
+            }
+        return false;
         case MAGIC_LT: { process_left_thumb_magic(get_last_keycode(), get_last_mods()); set_last_keycode(KC_SPC); } return false;
         case MAGIC_RI: { process_right_index_magic(get_last_keycode(), get_last_mods()); set_last_keycode(KC_SPC); } return false;
         //case LT(_NAV2, MAGIC_LI): { process_left_index_magic(get_last_keycode(), get_last_mods()); set_last_keycode(KC_SPC); } return false;
@@ -844,19 +1159,90 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     return true;
 }
 
+void keyboard_pre_init_user(void) {
+    gpio_set_pin_output(POWER_LED_PIN);
+    gpio_write_pin_high(POWER_LED_PIN);
+}
+
+void housekeeping_task_user(void) {
+    if (!is_keyboard_master()) {
+        return;
+    }
+    oneshot_shift_task(&os_shft_state);
+
+    static uint32_t last_sync = 0;
+    static bool last_caps_active = false;
+
+    bool caps_active = host_keyboard_led_state().caps_lock
+                       || is_caps_word_on();
+
+    // Update the master MCU's LED
+    gpio_write_pin(POWER_LED_PIN, !caps_active);
+
+    // Throttle synchronization attempts to every 25ms
+    if (timer_elapsed32(last_sync) >= 25) {
+        last_sync = timer_read32();
+
+        static uint32_t last_success = 0;
+
+        if (caps_active != last_caps_active ||
+            timer_elapsed32(last_success) >= 500) {
+
+            if (transaction_rpc_send(
+                    CAPS_LED_SYNC,
+                    sizeof(caps_active),
+                    &caps_active)) {
+
+                last_caps_active = caps_active;
+                last_success = timer_read32();
+            }
+        }
+    }
+}
+
+void caps_led_sync_handler(
+    uint8_t in_buflen,
+    const void *in_data,
+    uint8_t out_buflen,
+    void *out_data
+) {
+    if (in_buflen == sizeof(bool)) {
+        bool caps_active = *(const bool *)in_data;
+
+        gpio_write_pin(POWER_LED_PIN, !caps_active);
+    }
+}
+
 void keyboard_post_init_user(void) {
+    // Register Caps LED synchronization
+    transaction_register_rpc(
+        CAPS_LED_SYNC,
+        caps_led_sync_handler
+    );
+
+    // Existing RGBLIGHT configuration
     rgblight_layers = rgb_layers;
+    rgblight_enable_noeeprom();
+    rgblight_mode_noeeprom(RGBLIGHT_MODE_STATIC_LIGHT);
+    rgblight_sethsv_noeeprom(HSV_PURPLE);
 }
 
 layer_state_t layer_state_set_user(layer_state_t state) {
-    rgblight_set_layer_state(0, layer_state_cmp(state, _NAV1));
-    rgblight_set_layer_state(1, layer_state_cmp(state, _NAV2));
-    rgblight_set_layer_state(2, layer_state_cmp(state, _SYM1));
-    rgblight_set_layer_state(3, layer_state_cmp(state, _SYM2));
-    rgblight_set_layer_state(4, layer_state_cmp(state, _NUM));
-    rgblight_set_layer_state(5, layer_state_cmp(state, _FUN));
-    rgblight_set_layer_state(6, layer_state_cmp(state, _DEL));
+    //rgblight_set_layer_state(0, layer_state_cmp(state, _NAV1));
+    //rgblight_set_layer_state(1, layer_state_cmp(state, _NAV2));
+    //rgblight_set_layer_state(2, layer_state_cmp(state, _SYM1));
+    //rgblight_set_layer_state(3, layer_state_cmp(state, _SYM2));
+    //rgblight_set_layer_state(4, layer_state_cmp(state, _NUM));
+    //rgblight_set_layer_state(5, layer_state_cmp(state, _FUN));
+    //rgblight_set_layer_state(6, layer_state_cmp(state, _DEL));
     //rgblight_set_layer_state(7, layer_state_cmp(state, _MOU));
+    rgblight_set_layer_state(RGB_NAV1, layer_state_cmp(state, _NAV1));
+    rgblight_set_layer_state(RGB_NAV2, layer_state_cmp(state, _NAV2));
+    rgblight_set_layer_state(RGB_SYM1, layer_state_cmp(state, _SYM1));
+    rgblight_set_layer_state(RGB_SYM2, layer_state_cmp(state, _SYM2));
+    rgblight_set_layer_state(RGB_NUM,  layer_state_cmp(state, _NUM));
+    rgblight_set_layer_state(RGB_FUN,  layer_state_cmp(state, _FUN));
+    rgblight_set_layer_state(RGB_DEL,  layer_state_cmp(state, _DEL));
     return state;
 }
 
